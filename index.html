@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AeroBook — High-Performance Flight Reservation System</title>
+  <meta name="description" content="A fully client-side flight booking engine utilizing custom DSA: bitmasks, O(1) hashmaps, sliding windows, Dijkstra routing, Trie autocomplete, and LRU cache." />
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+
+  <!-- ═══════════════════════════════════════════════════════
+       HEADER
+  ═══════════════════════════════════════════════════════════ -->
+  <header class="app-header">
+    <div class="header-brand">
+      <div class="header-icon">✈️</div>
+      <div>
+        <div class="brand-title">AeroBook Flight Systems</div>
+        <div class="brand-sub">Production-Grade DSA Showcase</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="header-badges">
+        <span class="badge badge-trie">Trie</span>
+        <span class="badge badge-graph">Dijkstra + Binary Search + Min-Heap</span>
+        <span class="badge badge-matrix">Sliding Window + Matrix</span>
+      </div>
+      <button id="theme-toggle" class="btn-theme">☀️ Light</button>
+    </div>
+  </header>
+
+  <!-- ═══════════════════════════════════════════════════════
+       TAB NAV
+  ═══════════════════════════════════════════════════════════ -->
+  <nav class="tab-bar" role="tablist">
+    <button class="tab-btn active" data-tab="tab-search"    role="tab">🔎 Find Flights</button>
+    <button class="tab-btn"        data-tab="tab-seatmap"   role="tab">🛫 Flight Cabin</button>
+    <button class="tab-btn"        data-tab="tab-history"   role="tab">📋 History</button>
+    <button class="tab-btn"        data-tab="tab-waitlist"  role="tab">⏳ Waitlist</button>
+    <button class="tab-btn"        data-tab="tab-routes"    role="tab">🗺️ Routing Network</button>
+    <button class="tab-btn"        data-tab="tab-dashboard" role="tab">📊 Dashboard</button>
+  </nav>
+
+  <!-- ═══════════════════════════════════════════════════════
+       TAB 0: FLIGHT SEARCH (Phase 2)
+  ═══════════════════════════════════════════════════════════ -->
+  <div id="tab-search" class="tab-pane active">
+    <div class="inner-pane routes-pane">
+      
+      <div class="search-card-alt">
+        <h2 class="inner-title">🔎 Find a Flight</h2>
+        <p class="inner-sub">Uses Binary Search to filter dates and Min-Heap Priority Queue to rank results.</p>
+        
+        <div class="search-row">
+          <div class="search-field">
+            <label class="search-label">From</label>
+            <div class="ac-wrapper">
+              <input id="p2-input-from" class="search-input" placeholder="e.g. New York, NYC..." autocomplete="off" />
+              <div id="p2-dropdown-from" class="ac-dropdown"></div>
+            </div>
+          </div>
+          <div class="swap-col"></div>
+          <div class="search-field">
+            <label class="search-label">To</label>
+            <div class="ac-wrapper">
+              <input id="p2-input-to" class="search-input" placeholder="e.g. Tokyo, NRT..." autocomplete="off" />
+              <div id="p2-dropdown-to" class="ac-dropdown"></div>
+            </div>
+          </div>
+          <div class="search-field" style="max-width: 160px;">
+            <label class="search-label">Date</label>
+            <input type="date" id="p2-date" class="date-input" />
+          </div>
+        </div>
+
+        <div class="sort-filters">
+          <span class="sort-label">Sort By:</span>
+          <label><input type="radio" name="flight-sort" class="sort-radio" value="price" checked> Cheapest ($)</label>
+          <label><input type="radio" name="flight-sort" class="sort-radio" value="duration"> Fastest (⏱)</label>
+          <label><input type="radio" name="flight-sort" class="sort-radio" value="departure"> Earliest Flight</label>
+          <button class="btn-search" id="btn-p2-search" style="margin-left:auto;">Search</button>
+        </div>
+      </div>
+
+      <div id="p2-results-container" class="flight-cards-container">
+        <!-- populated by phase2-app.js -->
+        <div class="route-placeholder">
+          <div class="placeholder-icon">✈️</div>
+          <p>Enter origin, destination, and date to search flights.</p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════
+       TAB 1: FLIGHT CABIN  (Phase 1 + Phase 3 enhancements)
+  ═══════════════════════════════════════════════════════════ -->
+  <div id="tab-seatmap" class="tab-pane">
+    <div class="app-main">
+
+      <!-- Left: Seat Grid -->
+      <section class="pane-map" aria-label="Seat map">
+        <div class="preset-bar" role="group">
+          <!-- Handled dynamically or via phase 2 selection -->
+          <button class="preset-btn active" data-preset="a320">✈️ Economy (A320)</button>
+          <button class="preset-btn" data-preset="b777">🛫 Intl (B777)</button>
+          <button class="preset-btn" data-preset="private">🛩️ Private Jet</button>
+        </div>
+
+        <div class="screen-wrap" aria-hidden="true">
+          <div class="screen-bar" style="border-radius: 50% 50% 0 0; background: linear-gradient(180deg, var(--border), transparent);"></div>
+          <div class="screen-label" id="screen-label">— ✈️ Flight Cabin —</div>
+        </div>
+
+        <div class="seat-map-outer">
+          <div class="row-labels" id="row-labels" aria-hidden="true"></div>
+          <div class="seat-grid-wrapper">
+            <div class="seat-grid" id="seat-grid" role="grid"></div>
+          </div>
+        </div>
+
+        <div class="legend">
+          <div class="legend-item"><div class="legend-dot available"></div><span>Available</span></div>
+          <div class="legend-item"><div class="legend-dot locked"></div><span>Held (Locked)</span></div>
+          <div class="legend-item"><div class="legend-dot selected"></div><span>Selected</span></div>
+          <div class="legend-item"><div class="legend-dot booked"></div><span>Booked</span></div>
+        </div>
+
+        <!-- Sliding Window Adjacent Finder -->
+        <div class="p2-sliding-window">
+          <div>
+            <label>Auto-Find Adjacent Seats (Sliding Window)</label>
+            <div style="font-size: 0.7rem; color: var(--text-muted); margin-top:4px;">Finds completely contiguous blocks, spanning across aisles if necessary.</div>
+          </div>
+          <div style="display:flex; align-items:center;">
+            <input type="number" id="adjacent-count" class="adj-input" value="2" min="1" max="10" />
+            <button class="btn-find-adj" id="btn-find-adjacent">Find</button>
+          </div>
+        </div>
+
+        <div class="p3-hint" style="margin-top: 10px;">
+          💡 <strong>Phase 3:</strong> Clicking a seat locks it for 5 min with a countdown.
+          Click a locked/booked seat to join the waitlist.
+        </div>
+      </section>
+
+      <!-- Right: Sidebar -->
+      <aside class="pane-sidebar">
+
+        <!-- Phase 3 Booking Panel -->
+        <div class="booking-panel">
+          <div class="panel-title">Seat Lock Status</div>
+          <div class="stat-grid">
+            <div class="stat-card">
+              <div class="stat-value" id="p3-locked-count">0</div>
+              <div class="stat-label">Held by You</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value" id="p3-booked-count" style="color:#e84393">0</div>
+              <div class="stat-label">Booked</div>
+            </div>
+          </div>
+
+          <div class="price-display">
+            <span class="price-label">Total Revenue</span>
+            <span class="price-value" id="p3-revenue"><span>$</span>0.00</span>
+          </div>
+
+          <div class="selected-chips" id="p3-locked-chips">
+            <span class="chip-empty">No seats held</span>
+          </div>
+
+          <button class="btn-book" id="btn-book">🔒 Book Held Seats</button>
+          <button class="btn-reset" id="btn-reset">↺ Reset Layout</button>
+
+          <div class="p3-stat-row">
+            <span>Waitlisted:</span>
+            <span id="p3-waitlist-total" class="p3-stat-val">0</span>
+          </div>
+        </div>
+
+        <!-- DSA Panel -->
+        <div class="dsa-panel">
+          <div class="dsa-section">
+            <div class="dsa-label dsa-label-matrix">
+              <span class="dsa-tag"></span>2D Matrix Minimap
+            </div>
+            <div class="matrix-mini" id="matrix-mini"></div>
+          </div>
+          <div class="dsa-section">
+            <div class="dsa-label dsa-label-hashmap">
+              <span class="dsa-tag"></span>HashMap — seatID → status
+            </div>
+            <div class="hashmap-info">
+              <div class="hashmap-row"><span class="hashmap-key">Total entries</span><span class="hashmap-value" id="hm-total">0</span></div>
+              <div class="hashmap-row"><span class="hashmap-key">Available</span><span class="hashmap-value" id="hm-avail">0</span></div>
+              <div class="hashmap-row"><span class="hashmap-key">Locked</span><span class="hashmap-value" id="hm-selected">0</span></div>
+              <div class="hashmap-row"><span class="hashmap-key">Booked</span><span class="hashmap-value" id="hm-booked">0</span></div>
+            </div>
+          </div>
+          <div class="dsa-section">
+            <div class="dsa-label dsa-label-bitmask">
+              <span class="dsa-tag"></span>Bitmask — Hex per Row
+            </div>
+            <div class="bitmask-rows" id="bitmask-rows"></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════
+       TAB 2: BOOKING HISTORY  (Phase 3)
+  ═══════════════════════════════════════════════════════════ -->
+  <div id="tab-history" class="tab-pane">
+    <div class="inner-pane">
+      <div class="inner-header">
+        <h2 class="inner-title">📋 Booking History</h2>
+        <p class="inner-sub">Stack-based LIFO history — cancel any booking to undo it</p>
+      </div>
+      <div class="table-wrapper">
+        <table class="history-table">
+          <thead>
+            <tr>
+              <th>Ref ID</th><th>Seat</th><th>Status</th>
+              <th>Price</th><th>Time</th><th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="history-tbody">
+            <tr><td colspan="6" class="table-empty">No bookings yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════
+       TAB 3: WAITLIST  (Phase 3)
+  ═══════════════════════════════════════════════════════════ -->
+  <div id="tab-waitlist" class="tab-pane">
+    <div class="inner-pane">
+      <div class="inner-header">
+        <h2 class="inner-title">⏳ Waitlist Queue</h2>
+        <p class="inner-sub">FIFO queue per seat — auto-promoted when a lock expires or booking is cancelled</p>
+      </div>
+      <div id="waitlist-content">
+        <div class="wl-empty">🎉 No active waitlists</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════
+       TAB 4: ROUTE NETWORK  (Phase 4)
+  ═══════════════════════════════════════════════════════════ -->
+  <div id="tab-routes" class="tab-pane">
+    <div class="inner-pane routes-pane">
+      <div class="route-search-card">
+        <h2 class="inner-title">🗺️ Global Route Explorer</h2>
+        <p class="inner-sub">Dijkstra's algorithm on a 30-city graph with Trie autocomplete + LRU caching</p>
+        <div class="search-row">
+          <div class="search-field">
+            <label class="search-label">From</label>
+            <div class="ac-wrapper">
+              <input id="input-from" class="search-input" placeholder="e.g. New York, NYC..." autocomplete="off" />
+              <div id="dropdown-from" class="ac-dropdown"></div>
+            </div>
+          </div>
+          <div class="swap-col">
+            <button class="btn-swap" id="btn-swap" title="Swap">⇄</button>
+          </div>
+          <div class="search-field">
+            <label class="search-label">To</label>
+            <div class="ac-wrapper">
+              <input id="input-to" class="search-input" placeholder="e.g. Tokyo, NRT..." autocomplete="off" />
+              <div id="dropdown-to" class="ac-dropdown"></div>
+            </div>
+          </div>
+        </div>
+        <div class="metric-row">
+          <span class="metric-label">Optimize for:</span>
+          <button class="metric-btn active" data-metric="price">💰 Cheapest</button>
+          <button class="metric-btn" data-metric="duration">⚡ Fastest</button>
+          <button class="btn-search" id="btn-search">Explore Connected Paths</button>
+        </div>
+      </div>
+      <div id="route-result" class="route-result-area">
+        <div class="route-placeholder">
+          <div class="placeholder-icon">🗺️</div>
+          <p>Explore the global connection graph using Dijkstra.</p>
+        </div>
+      </div>
+      <div class="cache-panel">
+        <div class="cache-panel-header">
+          <span class="cache-title">⚡ LRU Cache</span>
+          <span class="cache-sub">Doubly-linked list + hashmap — O(1) eviction</span>
+        </div>
+        <div id="cache-list"><div class="cache-empty">Cache is empty</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════
+       TAB 5: PERFORMANCE DASHBOARD  (Phase 4)
+  ═══════════════════════════════════════════════════════════ -->
+  <div id="tab-dashboard" class="tab-pane">
+    <div class="inner-pane">
+      <div class="inner-header">
+        <h2 class="inner-title">📊 Performance Dashboard</h2>
+        <p class="inner-sub">Live metrics across all DSA layers — animated count-up every refresh</p>
+      </div>
+      <div class="dash-grid">
+        <div class="dash-group">
+          <div class="dash-group-label">LRU Cache</div>
+          <div class="dash-cards">
+            <div class="dash-card accent-teal">
+              <div class="dash-val" id="dash-cache-rate">0.0</div>
+              <div class="dash-lbl">Hit Rate %</div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-val" id="dash-cache-hits">0</div>
+              <div class="dash-lbl">Cache Hits</div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-val" id="dash-cache-misses">0</div>
+              <div class="dash-lbl">Cache Misses</div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-val" id="dash-cache-size">0</div>
+              <div class="dash-lbl">Cached Routes</div>
+            </div>
+          </div>
+        </div>
+        <div class="dash-group">
+          <div class="dash-group-label">Route Graph (Dijkstra)</div>
+          <div class="dash-cards">
+            <div class="dash-card accent-purple">
+              <div class="dash-val" id="dash-nodes">0</div>
+              <div class="dash-lbl">Nodes (Cities)</div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-val" id="dash-edges">0</div>
+              <div class="dash-lbl">Edges (Routes)</div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-val" id="dash-searches">0</div>
+              <div class="dash-lbl">Total Searches</div>
+            </div>
+            <div class="dash-card accent-gold">
+              <div class="dash-val" id="dash-search-time">0.00</div>
+              <div class="dash-lbl">Last Search (ms)</div>
+            </div>
+          </div>
+        </div>
+        <div class="dash-group">
+          <div class="dash-group-label">Trie Autocomplete</div>
+          <div class="dash-cards">
+            <div class="dash-card">
+              <div class="dash-val" id="dash-trie-words">0</div>
+              <div class="dash-lbl">Indexed Tokens</div>
+            </div>
+          </div>
+        </div>
+        <div class="dash-group">
+          <div class="dash-group-label">Seat Engine (Phase 1 + 3)</div>
+          <div class="dash-cards">
+            <div class="dash-card accent-pink">
+              <div class="dash-val" id="dash-bookings">0</div>
+              <div class="dash-lbl">Booking Records</div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-val" id="dash-locked">0</div>
+              <div class="dash-lbl">Seats Locked</div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-val" id="dash-waitlisted">0</div>
+              <div class="dash-lbl">On Waitlist</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════
+       CANCEL / BOOK CONFIRMATION MODALS  (Phase 3 & 5)
+  ═══════════════════════════════════════════════════════════ -->
+  <div id="modal-confirm" class="modal-overlay" role="dialog" aria-modal="true">
+    <div id="modal-backdrop" class="modal-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-icon">⚠️</div>
+      <h3 class="modal-title">Cancel Booking?</h3>
+      <p class="modal-body">
+        Cancel booking <strong id="modal-booking-id">—</strong> for seat <strong id="modal-seat-id">—</strong>?
+        The seat will be released and the next person on the waitlist notified.
+      </p>
+      <div class="modal-actions">
+        <button id="modal-cancel-btn"  class="btn-modal-secondary">Keep It</button>
+        <button id="modal-confirm-btn" class="btn-modal-danger">Yes, Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-traveler" class="modal-overlay" role="dialog" aria-modal="true">
+    <div id="modal-traveler-backdrop" class="modal-backdrop"></div>
+    <div class="modal-card" style="text-align: left;">
+      <h3 class="modal-title" style="margin-bottom: 10px;">Traveler Details</h3>
+      <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 20px;">
+        Please enter passenger information for the held seats.
+      </p>
+      <div class="search-field" style="margin-bottom: 15px;">
+        <label class="search-label">Full Name</label>
+        <input id="trav-name" class="search-input" placeholder="e.g. John Doe" />
+      </div>
+      <div class="search-field" style="margin-bottom: 15px;">
+        <label class="search-label">Email Address</label>
+        <input id="trav-email" type="email" class="search-input" placeholder="e.g. john@aerobook.com" />
+      </div>
+      <div class="search-field" style="margin-bottom: 25px;">
+        <label class="search-label">Passport / ID Number</label>
+        <input id="trav-pass" class="search-input" placeholder="e.g. AB1234567" />
+      </div>
+      <div class="modal-actions">
+        <button id="modal-trav-cancel" class="btn-modal-secondary">Cancel</button>
+        <button id="modal-trav-confirm" class="btn-modal-danger" style="background:var(--accent); color:#000;">Confirm & Book</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container" aria-live="assertive"></div>
+
+  <!-- ═══════════════════════════════════════════════════════
+       SCRIPTS (Logically Organized)
+  ═══════════════════════════════════════════════════════════ -->
+  <!-- 0. Database Simulator (Phase 5) -->
+  <script src="js/dsa/database-sim.js"></script>
+
+  <!-- 1. Core Data Structures -->
+  <script src="js/dsa/seat-matrix.js"></script>
+  <script src="js/dsa/route-graph.js"></script>
+  <script src="js/dsa/autocomplete-trie.js"></script>
+  <script src="js/dsa/lru-cache.js"></script>
+  
+  <!-- 2. Algorithms & Controllers -->
+  <script src="js/dsa/flight-schedule.js"></script>
+  <script src="js/dsa/sliding-window.js"></script>
+  <script src="js/dsa/mutex-lock.js"></script>
+  <script src="js/dsa/waitlist-queue.js"></script>
+  <script src="js/dsa/booking-stack.js"></script>
+
+  <!-- 3. UI View Controllers -->
+  <script src="js/ui/seatmap-view.js"></script>
+  <script src="js/ui/dashboard-view.js"></script>
+  <script src="js/ui/flight-search-view.js"></script>
+  <script src="js/ui/booking-view.js"></script>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      setTimeout(() => {
+        window.__p1Engine = window.__p1Engine || window.engine || null;
+        if (!window.__p1Engine && typeof SeatEngine !== "undefined") {
+          window.__p1Engine = new SeatEngine("a320");
+        }
+        window.phase3Boot(window.__p1Engine);
+        window.phase4Boot();
+
+        document.getElementById("btn-swap")?.addEventListener("click", () => {
+          const fi = document.getElementById("input-from");
+          const ti = document.getElementById("input-to");
+          const tmp = fi.value;
+          fi.value = ti.value;
+          ti.value = tmp;
+          const tmpCode = window.__fromCode;
+          window.__fromCode = window.__toCode;
+          window.__toCode   = tmpCode;
+        });
+
+        window.p3UpdateHistoryTab  = p3UpdateHistoryTab;
+        window.p3UpdateWaitlistTab = p3UpdateWaitlistTab;
+      }, 100);
+    });
+  </script>
+
+</body>
+</html>
